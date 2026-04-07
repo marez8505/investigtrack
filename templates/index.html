@@ -1,0 +1,42 @@
+{% extends "base.html" %}
+{% block title %}Cases — InvestiTrack{% endblock %}
+
+{% block content %}
+<div class="page-header">
+  <h1>Investigation Cases</h1>
+  <a href="{{ url_for('new_case') }}" class="btn btn-primary">+ New Case</a>
+</div>
+
+{% if not cases %}
+  <div class="empty-state">
+    <p>No cases yet. Start by creating one.</p>
+  </div>
+{% else %}
+  <div class="card-grid">
+    {% for case in cases %}
+    <div class="card">
+      <div class="card-header">
+        <a href="{{ url_for('case_detail', case_id=case.id) }}" class="card-title">{{ case.name }}</a>
+        <span class="badge">{{ case.capture_count }} captures</span>
+      </div>
+      {% if case.description %}
+        <p class="card-desc">{{ case.description }}</p>
+      {% endif %}
+      <div class="card-meta">
+        Created {{ case.created_at[:10] }}
+      </div>
+      <div class="card-actions">
+        <a href="{{ url_for('case_detail', case_id=case.id) }}" class="btn btn-sm">Open</a>
+        <a href="{{ url_for('export_html', case_id=case.id) }}" class="btn btn-sm btn-outline">Export HTML</a>
+        <a href="{{ url_for('export_json', case_id=case.id) }}" class="btn btn-sm btn-outline">Export JSON</a>
+        <form method="post" action="{{ url_for('delete_case_route', case_id=case.id) }}"
+              onsubmit="return confirm('Delete this case and all its captures?');"
+              style="display:inline;">
+          <button class="btn btn-sm btn-danger">Delete</button>
+        </form>
+      </div>
+    </div>
+    {% endfor %}
+  </div>
+{% endif %}
+{% endblock %}

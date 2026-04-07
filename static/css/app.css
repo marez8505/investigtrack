@@ -1,0 +1,144 @@
+/* InvestiTrack — Stylesheet */
+:root {
+  --blue:    #1a73e8;
+  --blue-dk: #1558b0;
+  --green:   #1e8a2e;
+  --red:     #c0392b;
+  --yellow:  #f0a500;
+  --bg:      #f6f8fa;
+  --panel:   #ffffff;
+  --border:  #dde1e7;
+  --text:    #1f2328;
+  --muted:   #57606a;
+  --mono:    "SFMono-Regular", Consolas, monospace;
+}
+
+*, *::before, *::after { box-sizing: border-box; }
+body   { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+         background: var(--bg); color: var(--text); margin: 0; font-size: 14px; }
+a      { color: var(--blue); text-decoration: none; }
+a:hover{ text-decoration: underline; }
+
+/* ── Navbar ───────────────────────────────────────────────────────────────── */
+.navbar    { background: #0d1117; padding: 0 1.5rem; display: flex;
+             align-items: center; gap: 1rem; height: 52px; }
+.brand     { color: #f0f6fc; font-weight: 700; font-size: 1.1rem; text-decoration: none; }
+.nav-tag   { color: #7d8590; font-size: 0.8rem; }
+
+/* ── Container ────────────────────────────────────────────────────────────── */
+.container { max-width: 1100px; margin: 0 auto; padding: 1.5rem 1rem; }
+
+/* ── Alerts ───────────────────────────────────────────────────────────────── */
+.alert { padding: .7rem 1rem; border-radius: 6px; margin-bottom: 1rem; font-size: 0.9rem; }
+.alert-success { background: #d4edda; color: #1a5c2a; border: 1px solid #b2dbbf; }
+.alert-error   { background: #fde8e8; color: #922b21; border: 1px solid #f5b7b1; }
+
+/* ── Page header ──────────────────────────────────────────────────────────── */
+.page-header   { display: flex; justify-content: space-between; align-items: flex-start;
+                 margin-bottom: 1.5rem; flex-wrap: wrap; gap: .5rem; }
+.page-header h1{ margin: 0; font-size: 1.5rem; }
+.subtitle      { color: var(--muted); margin: .25rem 0 0; }
+.header-actions{ display:flex; gap:.5rem; }
+
+/* ── Buttons ──────────────────────────────────────────────────────────────── */
+.btn         { display:inline-block; padding: .45rem .9rem; border-radius: 6px;
+               font-size: .85rem; font-weight: 500; cursor: pointer; border: none;
+               text-decoration: none; line-height: 1.4; }
+.btn-primary { background: var(--blue); color: #fff; }
+.btn-primary:hover { background: var(--blue-dk); text-decoration:none; color:#fff; }
+.btn-outline { background: transparent; color: var(--blue); border: 1px solid var(--blue); }
+.btn-outline:hover { background: #e8f0fe; text-decoration:none; }
+.btn-danger  { background: var(--red); color: #fff; }
+.btn-sm      { padding: .3rem .65rem; font-size: .8rem; }
+.btn-xs      { padding: .2rem .5rem;  font-size: .75rem; }
+
+/* ── Panels ───────────────────────────────────────────────────────────────── */
+.panel       { background: var(--panel); border: 1px solid var(--border);
+               border-radius: 8px; padding: 1rem 1.2rem; margin-bottom: 1rem; }
+.panel h2    { margin: 0 0 .75rem; font-size: 1rem; color: #333; }
+.panel-ok    { border-color: #b2dbbf; background: #f4fbf5; }
+.panel-alert { border-color: #f5b7b1; background: #fff9f9; }
+
+/* ── Card grid ────────────────────────────────────────────────────────────── */
+.card-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 1rem; }
+.card      { background: var(--panel); border: 1px solid var(--border); border-radius: 8px;
+             padding: 1rem; display: flex; flex-direction: column; gap: .4rem; }
+.card-header{ display: flex; justify-content: space-between; align-items: center; }
+.card-title { font-weight: 600; font-size: 1rem; }
+.card-desc  { color: var(--muted); font-size: .85rem; margin: 0; }
+.card-meta  { color: var(--muted); font-size: .78rem; }
+.card-actions{ display: flex; gap: .4rem; flex-wrap: wrap; margin-top: .5rem; }
+
+/* ── Badge ────────────────────────────────────────────────────────────────── */
+.badge       { background: #e8f0fe; color: var(--blue); padding: 2px 8px;
+               border-radius: 12px; font-size: .75rem; font-weight: 600; }
+.badge-alert { background: #fde8e8; color: var(--red); }
+
+/* ── Tags ─────────────────────────────────────────────────────────────────── */
+.tag      { display:inline-block; background: #e8f0fe; color: var(--blue);
+            padding: 2px 8px; border-radius: 12px; font-size: .78rem; margin: 2px; }
+.tag-sm   { font-size: .72rem; padding: 1px 6px; }
+.tag-regex{ background: #fff3cd; color: #856404; }
+.tag-list { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: .5rem; }
+
+/* ── Forms ────────────────────────────────────────────────────────────────── */
+.form-card   { max-width: 560px; background: var(--panel); border: 1px solid var(--border);
+               border-radius: 8px; padding: 1.5rem; }
+.form-group  { margin-bottom: 1rem; }
+.form-group label { display:block; font-weight:500; margin-bottom:.35rem; font-size:.9rem; }
+input[type="text"], input[type="url"], textarea, select {
+  width: 100%; padding: .45rem .65rem; border: 1px solid var(--border);
+  border-radius: 5px; font-size: .9rem; font-family: inherit; }
+input[type="text"]:focus, input[type="url"]:focus, textarea:focus {
+  outline: none; border-color: var(--blue); box-shadow: 0 0 0 3px #d0e3ff; }
+.form-row    { display: flex; gap: .5rem; margin-bottom: .5rem; }
+.form-row-sm input { flex: 1; }
+.flex-grow   { flex: 1; }
+.inline-form { display: flex; gap: .5rem; align-items: center; flex-wrap: wrap; }
+.inline-form input[type="text"]{ width: auto; flex: 1; min-width: 120px; }
+.form-actions{ display: flex; gap: .5rem; }
+
+/* ── Data table ───────────────────────────────────────────────────────────── */
+.data-table { width: 100%; border-collapse: collapse; font-size: .85rem; }
+.data-table th { background: #f0f3f6; text-align: left; padding: 7px 10px;
+                 border-bottom: 2px solid var(--border); font-size: .8rem; color: var(--muted); }
+.data-table td { padding: 7px 10px; border-bottom: 1px solid var(--border); vertical-align: top; }
+.data-table tr:hover td { background: #f8faff; }
+.cap-title   { font-weight: 500; color: var(--text); }
+.url-small   { font-size: .78rem; color: var(--muted); }
+.url-link    { font-size:.9rem; color:var(--muted); }
+.hash-cell   { font-family: var(--mono); font-size: .78rem; color: var(--muted); }
+.hash-full   { font-family: var(--mono); font-size: .78rem; word-break: break-all; }
+.context-cell{ font-size: .82rem; color: #333; font-style: italic; }
+.mono        { font-family: var(--mono); }
+.muted       { color: var(--muted); }
+
+/* ── Status indicators ────────────────────────────────────────────────────── */
+.status-ok   { color: var(--green); font-weight: 600; }
+.status-warn { color: var(--red);   font-weight: 600; }
+
+/* ── Detail grid ──────────────────────────────────────────────────────────── */
+.detail-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; }
+.meta-list   { display: grid; grid-template-columns: 120px 1fr;
+               gap: .3rem .7rem; font-size: .88rem; margin: 0; }
+.meta-list dt{ font-weight: 600; color: var(--muted); }
+
+/* ── Help tip ─────────────────────────────────────────────────────────────── */
+.help-tip    { display:inline-block; background: var(--muted); color:#fff;
+               width: 16px; height: 16px; border-radius: 50%; text-align: center;
+               font-size: .7rem; line-height: 16px; cursor: help; margin-left: 4px; }
+
+/* ── Search label ─────────────────────────────────────────────────────────── */
+.search-label{ font-size: .85rem; color: var(--muted); font-weight: 400; margin-left: .5rem; }
+
+/* ── Empty state ──────────────────────────────────────────────────────────── */
+.empty-state { text-align: center; padding: 3rem; color: var(--muted); }
+
+/* ── Footer ───────────────────────────────────────────────────────────────── */
+footer { text-align: center; padding: 1.5rem; color: var(--muted); font-size: .78rem;
+         border-top: 1px solid var(--border); margin-top: 2rem; }
+
+@media (max-width: 640px) {
+  .detail-grid { grid-template-columns: 1fr; }
+  .data-table th:nth-child(4), .data-table td:nth-child(4) { display: none; }
+}

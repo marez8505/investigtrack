@@ -1,0 +1,32 @@
+{% extends "base.html" %}
+{% block title %}Error {{ code }} — InvestiTrack{% endblock %}
+
+{% block content %}
+<!--
+  TEACHABLE MOMENT — custom error pages:
+    Flask's default error responses include the exception type, file paths,
+    and sometimes a full stack trace. Never expose these to users in production —
+    they reveal internal structure attackers can exploit.
+
+    This generic page shows ONLY:
+      - The HTTP status code (useful for the user)
+      - A human-readable message (safe, no internals)
+    The real error is logged server-side for the operator to review.
+-->
+<div class="error-page">
+  <div class="error-code">{{ code }}</div>
+  <div class="error-title">
+    {% if code == 400 %}Bad Request
+    {% elif code == 403 %}Forbidden
+    {% elif code == 404 %}Not Found
+    {% elif code == 429 %}Too Many Requests
+    {% elif code == 500 %}Internal Server Error
+    {% else %}Error
+    {% endif %}
+  </div>
+  <p class="error-desc">{{ message }}</p>
+  <a href="{{ url_for('index') }}" class="btn btn-ghost" style="margin-top:.5rem;">
+    ← Back to Dashboard
+  </a>
+</div>
+{% endblock %}

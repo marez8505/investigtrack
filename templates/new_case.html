@@ -1,23 +1,46 @@
 {% extends "base.html" %}
 {% block title %}New Case — InvestiTrack{% endblock %}
+
+{% block breadcrumb %}
+  <a href="{{ url_for('index') }}">Dashboard</a>
+  <span class="sep">/</span>
+  <span class="current">New Case</span>
+{% endblock %}
+
 {% block content %}
 <div class="page-header">
   <h1>New Investigation Case</h1>
 </div>
-<div class="form-card">
-  <form method="post">
+
+<div class="panel" style="max-width:560px;">
+  <!--
+    TEACHABLE MOMENT — CSRF hidden field:
+      Flask-WTF's {{ csrf_token() }} function generates a signed token tied
+      to the user's session. When the form is submitted, Flask validates this
+      token. A forged request from another origin won't have a valid token
+      and will be rejected with 403 Forbidden — even if the attacker knows
+      the form URL and field names.
+  -->
+  <form method="POST" action="{{ url_for('new_case') }}" novalidate>
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}" />
+
     <div class="form-group">
-      <label for="name">Case Name *</label>
-      <input type="text" id="name" name="name" placeholder="Op: ShadowFox" required />
+      <label class="form-label" for="name">Case Name <span style="color:var(--red);">*</span></label>
+      <input type="text" id="name" name="name" required maxlength="120"
+             placeholder="e.g. Op: ShadowFox — Threat Actor Research"
+             autocomplete="off" />
+      <span class="form-hint">120 characters max. Must be unique.</span>
     </div>
+
     <div class="form-group">
-      <label for="description">Description</label>
-      <textarea id="description" name="description" rows="3"
-                placeholder="Brief summary of this investigation"></textarea>
+      <label class="form-label" for="description">Description</label>
+      <textarea id="description" name="description" rows="3" maxlength="1000"
+                placeholder="Briefly describe the scope of this investigation…"></textarea>
     </div>
-    <div class="form-actions">
+
+    <div style="display:flex;gap:.5rem;margin-top:1.25rem;">
       <button type="submit" class="btn btn-primary">Create Case</button>
-      <a href="{{ url_for('index') }}" class="btn btn-outline">Cancel</a>
+      <a href="{{ url_for('index') }}" class="btn btn-ghost">Cancel</a>
     </div>
   </form>
 </div>

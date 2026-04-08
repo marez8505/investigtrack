@@ -1,91 +1,141 @@
 {% extends "base.html" %}
 {% block title %}Capture #{{ capture.id }} — InvestiTrack{% endblock %}
 
+{% block breadcrumb %}
+  <a href="{{ url_for('index') }}">Dashboard</a>
+  <span class="sep">/</span>
+  <a href="{{ url_for('case_detail', case_id=case_id) }}">Case #{{ case_id }}</a>
+  <span class="sep">/</span>
+  <span class="current">Capture #{{ capture.id }}</span>
+{% endblock %}
+
 {% block content %}
 <div class="page-header">
   <div>
     <h1>{{ capture.title or '(no title)' }}</h1>
-    <a href="{{ capture.url }}" target="_blank" class="url-link">{{ capture.url }}</a>
+    <a href="{{ capture.url }}" target="_blank" rel="noopener noreferrer" class="url-link">
+      {{ capture.url | truncate(80) }}
+    </a>
   </div>
-  <a href="{{ url_for('case_detail', case_id=case_id) }}" class="btn btn-outline">← Back</a>
+  <div class="page-header-actions">
+    <a href="{{ url_for('case_detail', case_id=case_id) }}" class="btn btn-ghost">← Back to Case</a>
+    <a href="{{ url_for('raw_capture', case_id=case_id, capture_id=capture.id) }}"
+       class="btn btn-ghost" target="_blank">View Captured HTML</a>
+  </div>
 </div>
 
+<!-- Top row: metadata + integrity -->
 <div class="detail-grid">
 
-  <!-- Metadata panel -->
+  <!-- Metadata -->
   <div class="panel">
-    <h2>Metadata</h2>
-    <dl class="meta-list">
-      <dt>Capture ID</dt>  <dd>{{ capture.id }}</dd>
-      <dt>Status Code</dt> <dd>
-        <span class="status-{{ 'ok' if capture.status_code == 200 else 'warn' }}">
+    <div class="panel-title">Metadata</div>
+    <div class="meta-dl">
+      <span class="meta-dt">Capture ID</span>
+      <span class="meta-dd">{{ capture.id }}</span>
+
+      <span class="meta-dt">HTTP Status</span>
+      <span class="meta-dd">
+        <span class="{% if capture.status_code == 200 %}status-200{% else %}status-warn{% endif %}">
           {{ capture.status_code }}
         </span>
-      </dd>
-      <dt>Content-Type</dt><dd>{{ capture.content_type or '—' }}</dd>
-      <dt>Captured At</dt> <dd>{{ capture.captured_at }} UTC</dd>
-      <dt>HTML File</dt>   <dd class="mono">{{ capture.html_file }}</dd>
-    </dl>
+      </span>
+
+      <span class="meta-dt">Content-Type</span>
+      <span class="meta-dd" style="color:var(--text-2);">{{ capture.content_type or '—' }}</span>
+
+      <span class="meta-dt">Captured At</span>
+      <span class="meta-dd" style="color:var(--text-2);">{{ capture.captured_at }} UTC</span>
+
+      <span class="meta-dt">HTML File</span>
+      <span class="meta-dd" style="font-family:var(--mono);font-size:.78rem;color:var(--text-3);">
+        {{ capture.html_file }}
+      </span>
+    </div>
   </div>
 
   <!-- Integrity panel -->
-  <div class="panel {% if integrity.valid %}panel-ok{% else %}panel-alert{% endif %}">
-    <h2>Forensic Integrity</h2>
-    {% if integrity.valid %}
-      <p class="status-ok">✓ Hash verified — file is unmodified</p>
-    {% elif integrity.error %}
-      <p class="status-warn">⚠ {{ integrity.error }}</p>
-    {% else %}
-      <p class="status-warn">✗ Hash mismatch — file may have been tampered with!</p>
-    {% endif %}
-    <dl class="meta-list">
-      <dt>SHA-256</dt>
-      <dd class="mono hash-full">{{ capture.sha256_hash }}</dd>
-    </dl>
-    <a href="{{ url_for('api_verify', capture_id=capture.id) }}"
-       class="btn btn-sm btn-outline" target="_blank">JSON verify</a>
-  </div>
+  <div class="panel {% if integrity.valid %}ok-panel{% else %}alert-panel{% endif %}">
+    <div class="panel-title">
+      Forensic Integrity
+      <span id="verify-result"
+            class="badge {% if integrity.valid %}badge-green{% else %}badge-red{% endif %}">
+        {% if integrity.valid %}✓ Verified{% elif integrity.error %}⚠ Error{% else %}✕ Mismatch{% endif %}
+      </span>
+    </div>
 
+    <div class="meta-dl" style="margin-bottom:.75rem;">
+      <span class="meta-dt">SHA-256</span>
+      <span class="meta-dd">
+        <span class="hash-full" title="Click to copy">{{ capture.sha256_hash }}</span>
+        <button class="copy-btn" data-copy="{{ capture.sha256_hash }}" title="Copy hash">⎘ copy</button>
+      </span>
+    </div>
+
+    {% if not integrity.valid and not integrity.error %}
+      <div style="color:var(--red);font-size:.85rem;margin-bottom:.75rem;">
+        Stored and current hashes differ — this file may have been modified since capture.
+      </div>
+    {% elif integrity.error %}
+      <div style="color:var(--yellow);font-size:.85rem;margin-bottom:.75rem;">
+        {{ integrity.error }}
+      </div>
+    {% else %}
+      <div style="color:var(--green);font-size:.85rem;margin-bottom:.75rem;">
+        File hash matches stored hash — evidence is unmodified.
+      </div>
+    {% endif %}
+
+    <button class="btn btn-ghost btn-sm" id="verify-integrity-btn"
+            data-capture-id="{{ capture.id }}">
+      Re-verify Now
+    </button>
+  </div>
 </div>
 
-<!-- Tags panel -->
+<!-- Tags -->
 <div class="panel">
-  <h2>Tags</h2>
-  <div class="tag-list">
+  <div class="panel-title">Tags</div>
+  <div class="tag-list" id="tag-list" style="margin-bottom:.75rem;">
     {% for tag in tags %}
-      <span class="tag">{{ tag }}</span>
+      <span class="tag">
+        {{ tag }}
+        <button class="tag-remove"
+                data-label="{{ tag | e }}"
+                data-capture-id="{{ capture.id }}"
+                title="Remove tag">×</button>
+      </span>
     {% else %}
-      <span class="muted">No tags yet</span>
+      <span style="color:var(--text-3);font-size:.82rem;">No tags yet.</span>
     {% endfor %}
   </div>
-  <form method="post" action="{{ url_for('add_tag_route', capture_id=capture.id) }}"
-        class="inline-form" style="margin-top:0.5rem;">
-    <input type="hidden" name="case_id" value="{{ case_id }}" />
-    <input type="text" name="label" placeholder="new tag" required />
-    <button type="submit" class="btn btn-sm">Add Tag</button>
+  <form id="add-tag-form" data-capture-id="{{ capture.id }}" novalidate>
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}" />
+    <div class="form-row">
+      <input type="text" name="label" class="input-flex"
+             placeholder="new tag…" maxlength="60" />
+      <button type="submit" class="btn btn-ghost btn-sm">Add Tag</button>
+    </div>
   </form>
 </div>
 
-<!-- Note panel -->
+<!-- Analyst Note -->
 <div class="panel">
-  <h2>Analyst Note</h2>
-  <form method="post" action="{{ url_for('update_note', capture_id=capture.id) }}">
-    <input type="hidden" name="case_id" value="{{ case_id }}" />
-    <textarea name="note" rows="4" style="width:100%">{{ capture.note or '' }}</textarea>
-    <button type="submit" class="btn btn-sm btn-primary" style="margin-top:0.5rem;">Save Note</button>
-  </form>
+  <div class="panel-title">Analyst Note</div>
+  <textarea id="note-textarea" rows="4" style="width:100%;margin-bottom:.6rem;"
+            placeholder="Add investigation notes here…">{{ capture.note or '' }}</textarea>
+  <button class="btn btn-primary btn-sm" id="save-note-btn"
+          data-capture-id="{{ capture.id }}">Save Note</button>
 </div>
 
-<!-- Raw HTML link + Delete -->
-<div class="panel">
-  <h2>Evidence File</h2>
-  <a href="{{ url_for('raw_capture', case_id=case_id, capture_id=capture.id) }}"
-     class="btn btn-outline" target="_blank">View Captured HTML</a>
-  <form method="post" action="{{ url_for('delete_capture', capture_id=capture.id) }}"
-        onsubmit="return confirm('Delete this capture?');"
-        style="display:inline; margin-left:1rem;">
-    <input type="hidden" name="case_id" value="{{ case_id }}" />
-    <button type="submit" class="btn btn-danger">Delete Capture</button>
-  </form>
+<!-- Delete -->
+<div class="panel" style="border-color:var(--border);">
+  <div class="panel-title">Danger Zone</div>
+  <p style="color:var(--text-2);font-size:.85rem;margin-bottom:.75rem;">
+    Permanently delete this capture. The saved HTML file and all tags will be removed.
+  </p>
+  <button class="btn btn-danger delete-capture-btn"
+          data-capture-id="{{ capture.id }}">Delete Capture</button>
 </div>
+
 {% endblock %}

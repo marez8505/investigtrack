@@ -1,144 +1,234 @@
 {% extends "base.html" %}
 {% block title %}{{ case.name }} — InvestiTrack{% endblock %}
 
+{% block breadcrumb %}
+  <a href="{{ url_for('index') }}">Dashboard</a>
+  <span class="sep">/</span>
+  <span class="current">{{ case.name | truncate(30) }}</span>
+{% endblock %}
+
 {% block content %}
 <div class="page-header">
   <div>
     <h1>{{ case.name }}</h1>
     {% if case.description %}<p class="subtitle">{{ case.description }}</p>{% endif %}
   </div>
-  <div class="header-actions">
-    <a href="{{ url_for('export_html', case_id=case.id) }}" class="btn btn-sm btn-outline">Export HTML</a>
-    <a href="{{ url_for('export_json', case_id=case.id) }}" class="btn btn-sm btn-outline">Export JSON</a>
+  <div class="page-header-actions">
+    <a href="{{ url_for('export_html', case_id=case.id) }}" class="btn btn-ghost btn-sm">↓ HTML Report</a>
+    <a href="{{ url_for('export_json', case_id=case.id) }}" class="btn btn-ghost btn-sm">↓ JSON Export</a>
+    <button class="btn btn-danger btn-sm delete-case-btn"
+            data-case-id="{{ case.id }}"
+            data-case-name="{{ case.name | e }}">
+      Delete Case
+    </button>
   </div>
 </div>
 
-<!-- ── Capture a URL ──────────────────────────────────────────────────────── -->
-<section class="panel">
-  <h2>Capture URL</h2>
-  <form method="post" action="{{ url_for('do_capture', case_id=case.id) }}" class="capture-form">
-    <div class="form-row">
-      <input type="url" name="url" placeholder="https://example.com" required class="flex-grow" />
-      <button type="submit" class="btn btn-primary">Capture</button>
-    </div>
-    <div class="form-row form-row-sm">
-      <input type="text" name="tags" placeholder="tags (comma-separated)" />
-      <input type="text" name="note" placeholder="analyst note" />
-      <input type="text" name="proxy" placeholder="proxy (e.g. socks5://127.0.0.1:9050)" />
+<!-- Stats -->
+<div class="stat-grid">
+  <div class="stat-card blue">
+    <span class="stat-label">Captures</span>
+    <span class="stat-value" id="stat-captures">{{ captures | length }}</span>
+  </div>
+  <div class="stat-card cyan">
+    <span class="stat-label">Selectors</span>
+    <span class="stat-value">{{ selectors | length }}</span>
+  </div>
+  <div class="stat-card {% if hits %}red{% else %}green{% endif %}">
+    <span class="stat-label">Selector Hits</span>
+    <span class="stat-value">{{ hits | length }}</span>
+  </div>
+  <div class="stat-card">
+    <span class="stat-label">Created</span>
+    <span class="stat-value" style="font-size:.9rem;padding-top:.35rem;">{{ case.created_at[:10] }}</span>
+  </div>
+</div>
+
+<!-- ── Capture a URL ──────────────────────────────────────────── -->
+<div class="panel">
+  <div class="panel-title">Capture URL</div>
+  <!--
+    This form has a traditional action/method fallback AND an AJAX handler in app.js.
+    The CSRF token is required for both paths.
+    TEACHABLE MOMENT: novalidate disables browser's native validation bubbles
+    so we can style our own error feedback consistently.
+  -->
+  <form id="capture-form"
+        data-case-id="{{ case.id }}"
+        action="{{ url_for('api_capture', case_id=case.id) }}"
+        method="POST"
+        novalidate>
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}" />
+
+    <div class="capture-bar">
+      <div class="capture-main">
+        <input type="url" name="url" class="input-flex"
+               placeholder="https://target-site.com"
+               autocomplete="off" required />
+        <button type="submit" class="btn btn-primary capture-submit">Capture</button>
+      </div>
+      <div class="capture-opts">
+        <input type="text" name="tags"  placeholder="tags, comma-separated (e.g. phishing,c2)" />
+        <input type="text" name="note"  placeholder="analyst note" />
+        <input type="text" name="proxy" placeholder="proxy (e.g. socks5://127.0.0.1:9050)" />
+      </div>
+      <div class="capture-progress" id="capture-progress">
+        <div class="capture-progress-bar"></div>
+      </div>
     </div>
   </form>
-</section>
+</div>
 
-<!-- ── Selectors ──────────────────────────────────────────────────────────── -->
-<section class="panel">
-  <h2>Keyword Selectors
-    <span class="help-tip" title="Keywords or regex patterns to alert on when a page is captured">?</span>
-  </h2>
-  {% if selectors %}
-    <ul class="tag-list">
+<!-- ── Keyword Selectors ──────────────────────────────────────── -->
+<div class="panel">
+  <div class="panel-title">
+    Keyword Selectors
+    <span class="panel-badge">{{ selectors | length }}</span>
+  </div>
+
+  <div class="tag-list" id="selector-list" style="margin-bottom:.75rem;">
     {% for sel in selectors %}
-      <li class="tag {% if sel.is_regex %}tag-regex{% endif %}">
-        {{ sel.keyword }}{% if sel.is_regex %} <em>(regex)</em>{% endif %}
-      </li>
+      <span class="tag {% if sel.is_regex %}regex-tag{% endif %}"
+            title="{{ 'regex' if sel.is_regex else 'plain text' }}">
+        {{ sel.keyword }}{% if sel.is_regex %} <em style="opacity:.6">(re)</em>{% endif %}
+      </span>
+    {% else %}
+      <span style="color:var(--text-3);font-size:.82rem;">
+        No selectors yet. Add keywords to auto-alert on captures.
+      </span>
     {% endfor %}
-    </ul>
-  {% endif %}
-  <form method="post" action="{{ url_for('add_selector_route', case_id=case.id) }}" class="inline-form">
-    <input type="text" name="keyword" placeholder="keyword or /regex/" required />
-    <label><input type="checkbox" name="is_regex" /> Regex</label>
-    <button type="submit" class="btn btn-sm">Add Selector</button>
-  </form>
-</section>
+  </div>
 
-<!-- ── Search ─────────────────────────────────────────────────────────────── -->
-<section class="panel">
-  <h2>Search Captures</h2>
-  <form method="get" class="inline-form">
-    <input type="text" name="q" value="{{ search_query }}" placeholder="search URL, title, tags, notes…" />
-    <button type="submit" class="btn btn-sm">Search</button>
-    {% if search_query %}
-      <a href="{{ url_for('case_detail', case_id=case.id) }}" class="btn btn-sm btn-outline">Clear</a>
-    {% endif %}
+  <form id="selector-form" data-case-id="{{ case.id }}" novalidate>
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}" />
+    <div class="form-row">
+      <input type="text" name="keyword" class="input-flex"
+             placeholder="keyword or regex pattern…" maxlength="500" />
+      <label class="form-check">
+        <input type="checkbox" name="is_regex" />
+        <span style="font-size:.82rem;color:var(--text-1);">Regex</span>
+      </label>
+      <button type="submit" class="btn btn-ghost btn-sm">Add Selector</button>
+    </div>
   </form>
-</section>
+</div>
 
-<!-- ── Captures list ──────────────────────────────────────────────────────── -->
-<section class="panel">
-  <h2>
-    Captures
-    <span class="badge">{{ captures | length }}</span>
-    {% if search_query %}<span class="search-label">matching "{{ search_query }}"</span>{% endif %}
-  </h2>
+<!-- ── Search & captures table ───────────────────────────────── -->
+<div class="panel">
+  <div class="panel-title" style="justify-content:space-between;margin-bottom:.75rem;">
+    <span>
+      Captures
+      <span class="panel-badge" id="capture-count">{{ captures | length }}</span>
+      {% if search_query %}
+        <span style="font-weight:400;color:var(--text-3);font-size:.78rem;margin-left:.3rem;">
+          matching "{{ search_query | e }}"
+        </span>
+      {% endif %}
+    </span>
+    <div class="search-wrap">
+      <span class="search-icon">🔍</span>
+      <input type="text" id="live-search" placeholder="Filter captures…"
+             value="{{ search_query | e }}" style="max-width:220px;" />
+    </div>
+  </div>
 
   {% if not captures %}
-    <p class="muted">No captures yet. Enter a URL above to start.</p>
+    <div class="empty-state" id="captures-empty">
+      <div class="empty-icon">📄</div>
+      <p>No captures yet. Enter a URL above to start collecting evidence.</p>
+    </div>
   {% else %}
+    <div class="data-table-wrap">
+      <table class="data-table">
+        <thead>
+          <tr>
+            <th>#</th>
+            <th>Title / URL</th>
+            <th>Status</th>
+            <th>SHA-256</th>
+            <th>Tags</th>
+            <th>Captured (UTC)</th>
+            <th>Actions</th>
+          </tr>
+        </thead>
+        <tbody id="captures-tbody">
+          {% for cap in captures %}
+          <tr data-capture-id="{{ cap.id }}">
+            <td style="color:var(--text-3);font-size:.75rem;">{{ cap.id }}</td>
+            <td>
+              <a href="{{ url_for('view_capture', case_id=case.id, capture_id=cap.id) }}"
+                 class="cap-title">{{ cap.title or '(no title)' }}</a>
+              <span class="url-small">{{ cap.url | truncate(60) }}</span>
+            </td>
+            <td>
+              <span class="{% if cap.status_code == 200 %}status-200{% else %}status-warn{% endif %}">
+                {{ cap.status_code }}
+              </span>
+            </td>
+            <td>
+              <span class="hash">{{ cap.sha256_hash[:12] }}…</span>
+              <button class="copy-btn" data-copy="{{ cap.sha256_hash }}" title="Copy hash">⎘</button>
+            </td>
+            <td>
+              <div class="tag-list">
+                {% for tag in cap.tags %}<span class="tag">{{ tag }}</span>{% endfor %}
+              </div>
+            </td>
+            <td style="color:var(--text-3);font-size:.75rem;white-space:nowrap;">
+              {{ cap.captured_at[:16] }}
+            </td>
+            <td>
+              <div style="display:flex;gap:.3rem;flex-wrap:nowrap;">
+                <a href="{{ url_for('view_capture', case_id=case.id, capture_id=cap.id) }}"
+                   class="btn btn-xs btn-ghost">View</a>
+                <a href="{{ url_for('raw_capture', case_id=case.id, capture_id=cap.id) }}"
+                   class="btn btn-xs btn-ghost" target="_blank">HTML</a>
+                <button class="btn btn-xs btn-danger delete-capture-btn"
+                        data-capture-id="{{ cap.id }}">Del</button>
+              </div>
+            </td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  {% endif %}
+</div>
+
+<!-- ── Selector Hits ──────────────────────────────────────────── -->
+{% if hits %}
+<div class="panel alert-panel">
+  <div class="panel-title">
+    ⚡ Selector Hits
+    <span class="panel-badge" style="background:var(--red-bg);color:var(--red);">
+      {{ hits | length }}
+    </span>
+  </div>
+  <div class="data-table-wrap">
     <table class="data-table">
       <thead>
         <tr>
-          <th>#</th>
-          <th>Title / URL</th>
-          <th>Status</th>
-          <th>SHA-256</th>
-          <th>Tags</th>
+          <th>Keyword</th>
+          <th>URL</th>
+          <th>Context</th>
           <th>Captured</th>
-          <th>Actions</th>
         </tr>
       </thead>
       <tbody>
-        {% for cap in captures %}
+        {% for h in hits %}
         <tr>
-          <td class="muted">{{ cap.id }}</td>
-          <td>
-            <a href="{{ url_for('view_capture', case_id=case.id, capture_id=cap.id) }}" class="cap-title">
-              {{ cap.title or '(no title)' }}
-            </a><br/>
-            <span class="url-small">{{ cap.url | truncate(60) }}</span>
-          </td>
-          <td>
-            <span class="status-{{ 'ok' if cap.status_code == 200 else 'warn' }}">
-              {{ cap.status_code }}
-            </span>
-          </td>
-          <td class="mono hash-cell">{{ cap.sha256_hash[:12] }}…</td>
-          <td>
-            {% for tag in cap.tags %}
-              <span class="tag tag-sm">{{ tag }}</span>
-            {% endfor %}
-          </td>
-          <td class="muted">{{ cap.captured_at[:16] }}</td>
-          <td>
-            <a href="{{ url_for('view_capture', case_id=case.id, capture_id=cap.id) }}"
-               class="btn btn-xs">View</a>
-            <a href="{{ url_for('raw_capture', case_id=case.id, capture_id=cap.id) }}"
-               class="btn btn-xs btn-outline" target="_blank">HTML</a>
+          <td><span class="hit-keyword">{{ h.keyword }}</span></td>
+          <td><span class="url-small">{{ h.url | truncate(45) }}</span></td>
+          <td><span class="hit-context">{{ h.context }}</span></td>
+          <td style="color:var(--text-3);font-size:.75rem;white-space:nowrap;">
+            {{ h.captured_at[:16] }}
           </td>
         </tr>
         {% endfor %}
       </tbody>
     </table>
-  {% endif %}
-</section>
-
-<!-- ── Selector Hits ──────────────────────────────────────────────────────── -->
-{% if hits %}
-<section class="panel panel-alert">
-  <h2>⚡ Selector Hits <span class="badge badge-alert">{{ hits | length }}</span></h2>
-  <table class="data-table">
-    <thead>
-      <tr><th>Keyword</th><th>URL</th><th>Context</th><th>Captured</th></tr>
-    </thead>
-    <tbody>
-      {% for h in hits %}
-      <tr>
-        <td><span class="tag">{{ h.keyword }}</span></td>
-        <td><span class="url-small">{{ h.url | truncate(50) }}</span></td>
-        <td class="context-cell">{{ h.context }}</td>
-        <td class="muted">{{ h.captured_at[:16] }}</td>
-      </tr>
-      {% endfor %}
-    </tbody>
-  </table>
-</section>
+  </div>
+</div>
 {% endif %}
+
 {% endblock %}

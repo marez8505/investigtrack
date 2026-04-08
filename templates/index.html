@@ -1,39 +1,75 @@
 {% extends "base.html" %}
-{% block title %}Cases — InvestiTrack{% endblock %}
+{% block title %}Dashboard — InvestiTrack{% endblock %}
+
+{% block breadcrumb %}
+  <span class="current">Dashboard</span>
+{% endblock %}
 
 {% block content %}
 <div class="page-header">
-  <h1>Investigation Cases</h1>
-  <a href="{{ url_for('new_case') }}" class="btn btn-primary">+ New Case</a>
+  <div>
+    <h1>Dashboard</h1>
+    <p class="subtitle">All investigation cases and evidence at a glance</p>
+  </div>
+  <div class="page-header-actions">
+    <a href="{{ url_for('new_case') }}" class="btn btn-primary">+ New Case</a>
+  </div>
+</div>
+
+<!-- Stat cards -->
+<div class="stat-grid">
+  <div class="stat-card blue">
+    <span class="stat-label">Cases</span>
+    <span class="stat-value">{{ cases | length }}</span>
+    <span class="stat-sub">Active investigations</span>
+  </div>
+  <div class="stat-card cyan">
+    <span class="stat-label">Total Captures</span>
+    <span class="stat-value">{{ total_captures }}</span>
+    <span class="stat-sub">Across all cases</span>
+  </div>
+  <div class="stat-card green">
+    <span class="stat-label">Status</span>
+    <span class="stat-value" style="font-size:1rem;padding-top:.4rem;">Local</span>
+    <span class="stat-sub">No external data exposure</span>
+  </div>
 </div>
 
 {% if not cases %}
   <div class="empty-state">
-    <p>No cases yet. Start by creating one.</p>
+    <div class="empty-icon">📂</div>
+    <p>No cases yet. Create your first investigation case to get started.</p>
+    <a href="{{ url_for('new_case') }}" class="btn btn-primary" style="margin-top:.5rem;">
+      + New Case
+    </a>
   </div>
 {% else %}
-  <div class="card-grid">
+  <div class="case-grid">
     {% for case in cases %}
-    <div class="card">
-      <div class="card-header">
-        <a href="{{ url_for('case_detail', case_id=case.id) }}" class="card-title">{{ case.name }}</a>
-        <span class="badge">{{ case.capture_count }} captures</span>
-      </div>
+    <div class="case-card">
+      <a href="{{ url_for('case_detail', case_id=case.id) }}" class="case-card-name">
+        {{ case.name }}
+      </a>
       {% if case.description %}
-        <p class="card-desc">{{ case.description }}</p>
+        <span class="case-card-desc">{{ case.description | truncate(80) }}</span>
       {% endif %}
-      <div class="card-meta">
-        Created {{ case.created_at[:10] }}
+      <div class="case-card-meta">
+        <span>Created {{ case.created_at[:10] }}</span>
+        <span class="badge badge-blue">{{ case.capture_count }} captures</span>
       </div>
-      <div class="card-actions">
-        <a href="{{ url_for('case_detail', case_id=case.id) }}" class="btn btn-sm">Open</a>
-        <a href="{{ url_for('export_html', case_id=case.id) }}" class="btn btn-sm btn-outline">Export HTML</a>
-        <a href="{{ url_for('export_json', case_id=case.id) }}" class="btn btn-sm btn-outline">Export JSON</a>
-        <form method="post" action="{{ url_for('delete_case_route', case_id=case.id) }}"
-              onsubmit="return confirm('Delete this case and all its captures?');"
-              style="display:inline;">
-          <button class="btn btn-sm btn-danger">Delete</button>
-        </form>
+      <div class="case-card-actions">
+        <a href="{{ url_for('case_detail', case_id=case.id) }}" class="btn btn-sm btn-ghost">Open</a>
+        <a href="{{ url_for('export_html', case_id=case.id) }}" class="btn btn-sm btn-ghost">
+          ↓ HTML
+        </a>
+        <a href="{{ url_for('export_json', case_id=case.id) }}" class="btn btn-sm btn-ghost">
+          ↓ JSON
+        </a>
+        <button class="btn btn-sm btn-danger delete-case-btn"
+                data-case-id="{{ case.id }}"
+                data-case-name="{{ case.name | e }}">
+          Delete
+        </button>
       </div>
     </div>
     {% endfor %}

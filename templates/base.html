@@ -1,28 +1,145 @@
 <!DOCTYPE html>
+<!--
+  TEACHABLE MOMENT — base.html / template inheritance:
+    Every page extends this file via {% extends "base.html" %}.
+    {% block content %}{% endblock %} is a "slot" that child templates fill in.
+    This keeps the navbar, sidebar, and security meta tags in one place.
+    Change base.html → every page updates. This is the DRY (Don't Repeat Yourself) principle.
+
+  SECURITY NOTE:
+    - No external CDN links. Every resource is served by this server.
+    - CSRF meta tag feeds the token to app.js for all AJAX calls.
+    - Jinja2 auto-escapes {{ variables }} preventing reflected XSS.
+-->
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="referrer" content="no-referrer" />
+
+  <!--
+    CSRF token in meta tag — read by app.js for all AJAX requests.
+    TEACHABLE MOMENT: We put it here rather than in a cookie because
+    a meta tag is only readable by JS on the same origin (CSP enforced),
+    while cookies can be read cross-origin in some configurations.
+  -->
+  <meta name="csrf-token" content="{{ csrf_token() }}" />
+
   <title>{% block title %}InvestiTrack{% endblock %}</title>
+
+  <!-- Self-hosted stylesheet only — no external fonts or CDN -->
   <link rel="stylesheet" href="{{ url_for('static', filename='css/app.css') }}" />
 </head>
 <body>
-  <nav class="navbar">
-    <a href="{{ url_for('index') }}" class="brand">🔍 InvestiTrack</a>
-    <span class="nav-tag">OSINT Evidence Tracker</span>
-  </nav>
 
-  <main class="container">
-    {% with messages = get_flashed_messages(with_categories=true) %}
-      {% for cat, msg in messages %}
-        <div class="alert alert-{{ cat }}">{{ msg }}</div>
-      {% endfor %}
-    {% endwith %}
-    {% block content %}{% endblock %}
-  </main>
+<div class="app-shell">
 
-  <footer>
-    <small>InvestiTrack v1.0 &nbsp;|&nbsp; All data stored locally &nbsp;|&nbsp; UTC timestamps</small>
-  </footer>
+  <!-- ── Sidebar ──────────────────────────────────────────────── -->
+  <aside class="sidebar" id="sidebar">
+    <div class="sidebar-logo">
+      <span class="logo-icon">🔍</span>
+      <span>InvestiTrack</span>
+    </div>
+
+    <nav class="sidebar-nav">
+      <a href="{{ url_for('index') }}"
+         class="nav-link {% if request.endpoint == 'index' %}active{% endif %}">
+        <span class="nav-icon">⊞</span> Dashboard
+      </a>
+
+      <a href="{{ url_for('new_case') }}" class="nav-new-case">+ New Case</a>
+
+      {% if all_cases %}
+        <div class="nav-section">Cases</div>
+        {% for c in all_cases %}
+          <a href="{{ url_for('case_detail', case_id=c.id) }}"
+             class="nav-link {% if current_case_id == c.id %}active{% endif %}"
+             title="{{ c.name }}">
+            <span class="nav-icon">📁</span>
+            <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">
+              {{ c.name | truncate(22) }}
+            </span>
+            {% if c.capture_count %}
+              <span class="badge" style="margin-left:auto;font-size:.68rem;">{{ c.capture_count }}</span>
+            {% endif %}
+          </a>
+        {% endfor %}
+      {% endif %}
+    </nav>
+
+    <div class="sidebar-footer">
+      InvestiTrack v2.0<br/>
+      All data is local.<br/>
+      No external connections.
+    </div>
+  </aside>
+
+  <!-- ── Main area ─────────────────────────────────────────────── -->
+  <div class="main-area">
+
+    <!-- Top bar -->
+    <header class="topbar">
+      <div class="breadcrumb">
+        {% block breadcrumb %}
+          <a href="{{ url_for('index') }}">Home</a>
+        {% endblock %}
+      </div>
+      <div class="topbar-right">
+        <span class="topbar-time" id="utc-clock"></span>
+      </div>
+    </header>
+
+    <!-- Flash messages -->
+    <div class="page-content" style="padding-bottom:0;padding-top:.75rem;">
+      {% with messages = get_flashed_messages(with_categories=true) %}
+        {% if messages %}
+          <div class="flash-list">
+            {% for cat, msg in messages %}
+              <div class="flash flash-{{ cat }}">
+                <span>{{ msg }}</span>
+                <button class="flash-close" type="button" aria-label="Dismiss">×</button>
+              </div>
+            {% endfor %}
+          </div>
+        {% endif %}
+      {% endwith %}
+    </div>
+
+    <!-- Page content slot -->
+    <div class="page-content" style="padding-top:.5rem;">
+      {% block content %}{% endblock %}
+    </div>
+
+  </div>
+</div>
+
+<!-- ── Confirm modal ─────────────────────────────────────────── -->
+<!--
+  TEACHABLE MOMENT — custom modal vs browser confirm():
+    window.confirm() blocks the UI thread and can't be styled.
+    A DOM-based modal is non-blocking, styleable, and keyboard-accessible.
+    We use role="dialog" and aria-modal="true" for screen-reader accessibility.
+-->
+<div class="modal-backdrop" id="confirm-modal" role="dialog" aria-modal="true">
+  <div class="modal">
+    <div class="modal-title" id="confirm-modal-title">Confirm</div>
+    <div class="modal-body"  id="confirm-modal-body"></div>
+    <div class="modal-actions">
+      <button class="btn btn-ghost" id="confirm-modal-cancel">Cancel</button>
+      <button class="btn btn-danger" id="confirm-modal-ok">Delete</button>
+    </div>
+  </div>
+</div>
+
+<!-- Toast container (app.js dynamically appends toasts here) -->
+<div id="toast-container"></div>
+
+<!--
+  Deferred script loading — place <script> at bottom of <body> so the
+  DOM is fully parsed before JS runs. The 'defer' attribute would also work
+  but bottom-of-body is universally compatible and equally fast.
+-->
+<script src="{{ url_for('static', filename='js/app.js') }}"></script>
+
 </body>
 </html>

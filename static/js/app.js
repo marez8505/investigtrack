@@ -26,6 +26,16 @@ const getCsrfToken = () =>
   document.querySelector('meta[name="csrf-token"]')?.content ?? "";
 
 /**
+ * Extract the case ID from the current URL path.
+ * HIGH-03 fix: all capture mutation API routes now require the owning
+ * case_id so the server can verify ownership before acting.
+ */
+function getPageCaseId() {
+  const m = window.location.pathname.match(/\/cases\/(\d+)/);
+  return m ? m[1] : null;
+}
+
+/**
  * Authenticated fetch — automatically attaches the CSRF token
  * and sets Content-Type to JSON for POST/PATCH/DELETE requests.
  *
@@ -283,7 +293,8 @@ function buildCaptureRow(cap, caseId) {
         <a href="/cases/${caseId}/captures/${cap.capture_id}/raw"
            class="btn btn-xs btn-ghost" target="_blank">HTML</a>
         <button class="btn btn-xs btn-danger delete-capture-btn"
-                data-capture-id="${cap.capture_id}">Del</button>
+                data-capture-id="${cap.capture_id}"
+                data-case-id="${caseId}">Del</button>
       </div>
     </td>`;
   return tr;
@@ -306,8 +317,11 @@ document.addEventListener("click", async (e) => {
   const row = btn.closest("tr");
   row?.classList.add("deleting");
 
+  // HIGH-03 fix: include case_id for ownership verification
+  const deleteCaseId = btn.dataset.caseId || getPageCaseId();
+
   try {
-    await apiFetch(`/api/captures/${captureId}`, { method: "DELETE" });
+    await apiFetch(`/api/cases/${deleteCaseId}/captures/${captureId}`, { method: "DELETE" });
     row?.remove();
     showToast("Capture deleted.", "success");
     // Update count badge
@@ -392,7 +406,8 @@ document.addEventListener("click", async (e) => {
   if (!label || !captureId) return;
 
   try {
-    await apiFetch(`/api/captures/${captureId}/tags/${encodeURIComponent(label)}`,
+    const removeCaseId = btn.dataset.caseId || getPageCaseId();
+    await apiFetch(`/api/cases/${removeCaseId}/captures/${captureId}/tags/${encodeURIComponent(label)}`,
                    { method: "DELETE" });
     btn.closest(".tag")?.remove();
     showToast(`Tag "${label}" removed.`, "success");
@@ -412,7 +427,8 @@ if (addTagForm) {
     if (!label) return;
 
     try {
-      await apiFetch(`/api/captures/${captureId}/tags`, {
+      const tagCaseId = addTagForm.dataset.caseId || getPageCaseId();
+      await apiFetch(`/api/cases/${tagCaseId}/captures/${captureId}/tags`, {
         method: "POST",
         body: JSON.stringify({ label }),
       });
@@ -443,7 +459,8 @@ if (saveNoteBtn) {
     if (!textarea || !captureId) return;
 
     try {
-      await apiFetch(`/api/captures/${captureId}/note`, {
+      const noteCaseId = saveNoteBtn.dataset.caseId || getPageCaseId();
+      await apiFetch(`/api/cases/${noteCaseId}/captures/${captureId}/note`, {
         method: "PATCH",
         body: JSON.stringify({ note: textarea.value }),
       });
@@ -464,7 +481,8 @@ if (verifyBtn) {
     verifyBtn.textContent = "Verifying…";
 
     try {
-      const result  = await apiFetch(`/api/captures/${captureId}/verify`);
+      const verifyCaseId = verifyBtn.dataset.caseId || getPageCaseId();
+      const result  = await apiFetch(`/api/cases/${verifyCaseId}/captures/${captureId}/verify`);
       const resultEl = document.getElementById("verify-result");
       if (resultEl) {
         resultEl.className = result.valid ? "badge badge-green" : "badge badge-red";

@@ -184,7 +184,8 @@
                 <a href="{{ url_for('raw_capture', case_id=case.id, capture_id=cap.id) }}"
                    class="btn btn-xs btn-ghost" target="_blank">HTML</a>
                 <button class="btn btn-xs btn-danger delete-capture-btn"
-                        data-capture-id="{{ cap.id }}">Del</button>
+                        data-capture-id="{{ cap.id }}"
+                        data-case-id="{{ case.id }}">Del</button>
               </div>
             </td>
           </tr>

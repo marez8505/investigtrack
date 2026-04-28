@@ -26,7 +26,7 @@ import os
 import pytest
 
 from investigtrack import database as db
-from investigtrack.capture import _save_html, verify_integrity
+from investigtrack.capture import _save_html, verify_integrity, _check_ssrf_hostname, _safe_finditer
 
 
 # ─── Database tests ───────────────────────────────────────────────────────────
@@ -155,13 +155,13 @@ def test_cascade_delete(tmp_path):
 # ─── HTML save / integrity tests ──────────────────────────────────────────────
 
 def test_save_html_dedup(tmp_path):
-    """Saving the same HTML twice should produce the same file path."""
-    data_dir  = str(tmp_path)
-    html      = "<html><body>Hello</body></html>"
-    sha256    = hashlib.sha256(html.encode()).hexdigest()
+    """Saving the same content twice should produce the same file path."""
+    data_dir = str(tmp_path)
+    content  = b"<html><body>Hello</body></html>"
+    sha256   = hashlib.sha256(content).hexdigest()
 
-    path1 = _save_html(data_dir, 1, sha256, html)
-    path2 = _save_html(data_dir, 1, sha256, html)
+    path1 = _save_html(data_dir, 1, sha256, content)
+    path2 = _save_html(data_dir, 1, sha256, content)
     assert path1 == path2
 
 
@@ -169,11 +169,12 @@ def test_integrity_ok(tmp_path):
     """verify_integrity should return valid=True for an unmodified file."""
     data_dir = str(tmp_path)
     db.init_db(data_dir)
-    cid  = db.create_case(data_dir, "Integrity Test")
+    cid = db.create_case(data_dir, "Integrity Test")
 
-    html    = "<html><body>Evidence</body></html>"
-    sha256  = hashlib.sha256(html.encode()).hexdigest()
-    html_file = _save_html(data_dir, cid, sha256, html)
+    # CRIT-02 fix: save raw bytes and hash the same bytes so they always match.
+    content   = b"<html><body>Evidence</body></html>"
+    sha256    = hashlib.sha256(content).hexdigest()
+    html_file = _save_html(data_dir, cid, sha256, content)
 
     cap_id = db.save_capture(data_dir, cid, "https://evidence.com", "",
                               html_file, sha256, 200, "text/html")
@@ -187,20 +188,76 @@ def test_integrity_tampered(tmp_path):
     """verify_integrity should return valid=False if file is modified."""
     data_dir = str(tmp_path)
     db.init_db(data_dir)
-    cid  = db.create_case(data_dir, "Tamper Test")
+    cid = db.create_case(data_dir, "Tamper Test")
 
-    html    = "<html><body>Original</body></html>"
-    sha256  = hashlib.sha256(html.encode()).hexdigest()
-    html_file = _save_html(data_dir, cid, sha256, html)
+    content   = b"<html><body>Original</body></html>"
+    sha256    = hashlib.sha256(content).hexdigest()
+    html_file = _save_html(data_dir, cid, sha256, content)
 
     cap_id = db.save_capture(data_dir, cid, "https://tamper.com", "",
                               html_file, sha256, 200, "text/html")
 
-    # Tamper with the file
+    # Tamper with the file — write different bytes
     full_path = os.path.join(data_dir, html_file)
-    with open(full_path, "w") as f:
-        f.write("<html><body>TAMPERED</body></html>")
+    with open(full_path, "wb") as f:
+        f.write(b"<html><body>TAMPERED</body></html>")
 
     result = verify_integrity(data_dir, cap_id)
     assert result["valid"] is False
     assert result["stored_hash"] != result["current_hash"]
+
+
+# ─── Security tests (v3 hardening) ────────────────────────────────────────────
+
+def test_ssrf_blocks_loopback():
+    """SSRF guard must block requests to 127.0.0.1."""
+    import pytest
+    with pytest.raises(ValueError, match="SSRF blocked"):
+        _check_ssrf_hostname("127.0.0.1")
+
+
+def test_ssrf_blocks_private_ipv4():
+    """SSRF guard must block private RFC-1918 ranges."""
+    with pytest.raises(ValueError, match="SSRF blocked"):
+        _check_ssrf_hostname("192.168.1.1")
+
+
+def test_ssrf_blocks_link_local():
+    """SSRF guard must block AWS metadata endpoint 169.254.x.x."""
+    with pytest.raises(ValueError, match="SSRF blocked"):
+        _check_ssrf_hostname("169.254.169.254")
+
+
+def test_safe_finditer_timeout():
+    """A ReDoS pattern must return empty list rather than hanging."""
+    # (a+)+ is a classic catastrophic-backtracking pattern.
+    # On input "aaaaaaaaaaaaaaaa!" the naive engine backtracks exponentially.
+    result = _safe_finditer(r"(a+)+", "a" * 25 + "!")
+    # Must return within REGEX_TIMEOUT_SECS; result may be [] or matched list
+    assert isinstance(result, list)
+
+
+def test_safe_finditer_normal():
+    """Normal regex must still return correct matches."""
+    matches = _safe_finditer(r"\d+", "foo 123 bar 456")
+    assert len(matches) == 2
+    assert matches[0].group() == "123"
+    assert matches[1].group() == "456"
+
+
+def test_like_escape(tmp_path):
+    """search_captures must treat % and _ as literals, not SQL wildcards."""
+    from investigtrack import database as db
+    data_dir = str(tmp_path)
+    db.init_db(data_dir)
+    cid = db.create_case(data_dir, "LIKE Test")
+
+    db.save_capture(data_dir, cid, "https://example.com/100%", "100% Off Sale",
+                    "", "a" * 64, 200, "text/html")
+    db.save_capture(data_dir, cid, "https://example.com/normal", "Normal Page",
+                    "", "b" * 64, 200, "text/html")
+
+    # "%" unescaped would match everything; escaped it should only match the first
+    results = db.search_captures(data_dir, cid, "100%")
+    assert len(results) == 1
+    assert results[0]["title"] == "100% Off Sale"

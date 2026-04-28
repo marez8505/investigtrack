@@ -58,6 +58,11 @@ def create_app(data_dir: str, template_dir: str, static_dir: str) -> Flask:
     #   We use it to populate the sidebar's case list globally.
     @app.context_processor
     def inject_globals():
+        # MED-05 fix: skip the DB query for JSON API routes. Every API request
+        # triggered inject_globals(), which ran a SELECT even for DELETE calls
+        # where template context is never used.
+        if request.path.startswith("/api/"):
+            return {"all_cases": [], "current_case_id": None}
         return {
             "all_cases": db.list_cases(data_dir),
             "current_case_id": None,   # overridden per-route where needed
@@ -159,7 +164,12 @@ def create_app(data_dir: str, template_dir: str, static_dir: str) -> Flask:
         html_abs  = os.path.join(data_dir, capture["html_file"])
         directory = os.path.dirname(html_abs)
         filename  = os.path.basename(html_abs)
-        return send_from_directory(directory, filename)
+        resp = send_from_directory(directory, filename)
+        # HIGH-04 fix: sandbox the captured page so XSS payloads in the captured
+        # HTML cannot access InvestiTrack cookies or make authenticated requests.
+        resp.headers["Content-Security-Policy"] = "sandbox; default-src 'none'"
+        resp.headers["X-Content-Type-Options"]  = "nosniff"
+        return resp
 
     # ── Export HTML report ────────────────────────────────────────────────────
     @app.route("/cases/<int:case_id>/export/html")
@@ -237,28 +247,33 @@ def create_app(data_dir: str, template_dir: str, static_dir: str) -> Flask:
             app.logger.error("Capture failed for %s: %s", url, e, exc_info=True)
             return jsonify({"error": "Capture failed. Check server logs."}), 502
 
-    @app.route("/api/captures/<int:capture_id>", methods=["DELETE"])
-    def api_delete_capture(capture_id: int):
+    # HIGH-03 fix: all capture mutation routes now require the owning case_id
+    # in the URL. The handler verifies capture["case_id"] == case_id before
+    # acting. Without this, any session could delete/modify captures from other
+    # cases by guessing IDs (Insecure Direct Object Reference / IDOR).
+
+    @app.route("/api/cases/<int:case_id>/captures/<int:capture_id>", methods=["DELETE"])
+    def api_delete_capture(case_id: int, capture_id: int):
         capture = db.get_capture(data_dir, capture_id)
-        if not capture:
+        if not capture or capture["case_id"] != case_id:
             return jsonify({"error": "Not found."}), 404
         db.delete_capture(data_dir, capture_id)
         return jsonify({"success": True}), 200
 
-    @app.route("/api/captures/<int:capture_id>/note", methods=["PATCH"])
-    def api_update_note(capture_id: int):
+    @app.route("/api/cases/<int:case_id>/captures/<int:capture_id>/note", methods=["PATCH"])
+    def api_update_note(case_id: int, capture_id: int):
         capture = db.get_capture(data_dir, capture_id)
-        if not capture:
+        if not capture or capture["case_id"] != case_id:
             return jsonify({"error": "Not found."}), 404
         data = request.get_json(silent=True) or {}
         note = sanitize(data.get("note", ""), max_len=2000)
         db.update_capture_note(data_dir, capture_id, note)
         return jsonify({"success": True}), 200
 
-    @app.route("/api/captures/<int:capture_id>/tags", methods=["POST"])
-    def api_add_tag(capture_id: int):
+    @app.route("/api/cases/<int:case_id>/captures/<int:capture_id>/tags", methods=["POST"])
+    def api_add_tag(case_id: int, capture_id: int):
         capture = db.get_capture(data_dir, capture_id)
-        if not capture:
+        if not capture or capture["case_id"] != case_id:
             return jsonify({"error": "Not found."}), 404
         data  = request.get_json(silent=True) or {}
         label = sanitize(data.get("label", ""), max_len=60)
@@ -267,16 +282,19 @@ def create_app(data_dir: str, template_dir: str, static_dir: str) -> Flask:
         db.add_tag(data_dir, capture_id, label)
         return jsonify({"success": True, "label": label}), 201
 
-    @app.route("/api/captures/<int:capture_id>/tags/<label>", methods=["DELETE"])
-    def api_remove_tag(capture_id: int, label: str):
+    @app.route("/api/cases/<int:case_id>/captures/<int:capture_id>/tags/<label>", methods=["DELETE"])
+    def api_remove_tag(case_id: int, capture_id: int, label: str):
         capture = db.get_capture(data_dir, capture_id)
-        if not capture:
+        if not capture or capture["case_id"] != case_id:
             return jsonify({"error": "Not found."}), 404
         db.remove_tag(data_dir, capture_id, sanitize(label, 60))
         return jsonify({"success": True}), 200
 
-    @app.route("/api/captures/<int:capture_id>/verify")
-    def api_verify(capture_id: int):
+    @app.route("/api/cases/<int:case_id>/captures/<int:capture_id>/verify")
+    def api_verify(case_id: int, capture_id: int):
+        capture = db.get_capture(data_dir, capture_id)
+        if not capture or capture["case_id"] != case_id:
+            return jsonify({"error": "Not found."}), 404
         result = verify_integrity(data_dir, capture_id)
         return jsonify(result)
 

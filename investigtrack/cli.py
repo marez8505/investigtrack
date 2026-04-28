@@ -159,6 +159,15 @@ def run_cli() -> None:
             print(f"[-] Case {args.case_id} not found.")
             sys.exit(1)
 
+        # LOW-01 fix: validate URL through security.py before calling capture_url.
+        # Previously the CLI bypassed validate_url, so SSRF checks were skipped
+        # entirely for command-line invocations.
+        from .security import validate_url
+        ok, err = validate_url(args.url)
+        if not ok:
+            print(f"[-] Invalid URL: {err}")
+            sys.exit(1)
+
         tags      = [t.strip() for t in args.tags.split(",") if t.strip()]
         selectors = db.get_selectors(data_dir, args.case_id)
         proxies   = {"http": args.proxy, "https": args.proxy} if args.proxy else None

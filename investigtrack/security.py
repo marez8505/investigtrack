@@ -15,9 +15,11 @@ TEACHABLE MOMENT — Defense in Depth:
     7. Error handler hiding — never leak stack traces or internal paths to the client
 """
 
+import ipaddress
 import logging
 import os
 import re
+import socket
 
 from flask import jsonify, render_template, request
 from flask_limiter import Limiter
@@ -133,18 +135,39 @@ def sanitize(text: str, max_len: int = 2000) -> str:
     return text[:max_len]
 
 
+def check_ssrf(hostname: str) -> None:
+    """
+    Resolve *hostname* to an IP and raise ValueError for private/reserved ranges.
+
+    TEACHABLE MOMENT — SSRF (Server-Side Request Forgery):
+      Even a localhost-only tool should block requests to internal IP ranges.
+      An attacker who can trick an admin into capturing a URL that redirects
+      to 169.254.169.254 (AWS metadata endpoint) or 192.168.x.x (LAN hosts)
+      can exfiltrate credentials or probe the local network. Checking the
+      resolved IP at validation time and again right before each request
+      (in capture.py) defeats DNS rebinding attacks (MED-03 fix).
+    """
+    try:
+        ip_str = socket.gethostbyname(hostname)
+        ip = ipaddress.ip_address(ip_str)
+    except Exception as exc:
+        raise ValueError(f"Cannot resolve hostname '{hostname}': {exc}") from exc
+
+    if (ip.is_private or ip.is_loopback or ip.is_link_local
+            or ip.is_multicast or ip.is_reserved or ip.is_unspecified):
+        raise ValueError(
+            f"SSRF blocked: '{hostname}' resolves to a private/reserved address ({ip_str})"
+        )
+
+
 def validate_url(url: str) -> tuple[bool, str]:
     """
     Validate that a URL is safe and well-formed.
 
     TEACHABLE MOMENT — SSRF (Server-Side Request Forgery):
-      If this tool ran on a server and blindly fetched any URL a user supplied,
-      an attacker could supply http://169.254.169.254/latest/meta-data/ (the AWS
-      metadata endpoint) and steal cloud credentials. We're localhost-only, so
-      the risk is lower, but the pattern is worth knowing.
-
-      For a production deployment you would uncomment the private-range checks
-      below, or use a library like ssrf-guard.
+      We now actively resolve the hostname and reject private/reserved IPs.
+      This is the first line of defence; capture.py performs a second check
+      immediately before opening the HTTP connection to defeat DNS rebinding.
     """
     if not url:
         return False, "URL is required."
@@ -156,6 +179,13 @@ def validate_url(url: str) -> tuple[bool, str]:
     # Basic structure check — must have a host
     if not re.match(r"^https?://[^\s/$.?#].[^\s]*$", url, re.IGNORECASE):
         return False, "URL does not appear to be valid."
+    # SSRF check: resolve hostname and block internal/reserved addresses (MED-03 fix)
+    m = re.match(r"^https?://([^/\s:?#@]+)", url, re.IGNORECASE)
+    if m:
+        try:
+            check_ssrf(m.group(1))
+        except ValueError as exc:
+            return False, str(exc)
     return True, ""
 
 
@@ -168,11 +198,26 @@ def validate_case_name(name: str) -> tuple[bool, str]:
 
 
 def validate_keyword(keyword: str) -> tuple[bool, str]:
+    """
+    TEACHABLE MOMENT — ReDoS prevention at entry (MED-02 fix):
+      We compile the keyword as a regex to catch invalid patterns before they
+      are stored. An invalid pattern stored in the DB would be silently skipped
+      every capture, and a valid but catastrophic pattern (see CRIT-01) would
+      only be caught by the timeout in _safe_finditer().
+
+      We validate ALL keywords (not just those marked is_regex) because even
+      plain-text keywords are run through re.escape() and then re.finditer(),
+      so a valid string that is also a valid regex is fine either way.
+    """
     if not keyword or not keyword.strip():
         return False, "Keyword is required."
     if len(keyword.strip()) > 500:
         return False, "Keyword must be 500 characters or fewer."
-    # If it looks like a regex, do a quick compile check
+    # Compile-check the pattern to catch malformed regex before it reaches the DB
+    try:
+        re.compile(keyword.strip())
+    except re.error as exc:
+        return False, f"Invalid regular expression: {exc}"
     return True, ""
 
 

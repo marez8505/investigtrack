@@ -48,7 +48,7 @@ CREATE TABLE IF NOT EXISTS captures (
     case_id      INTEGER NOT NULL,
     url          TEXT    NOT NULL,
     title        TEXT,
-    html_file    TEXT,              -- relative path to saved HTML
+    html_file    TEXT,              -- relative path to saved content
     screenshot   TEXT,              -- relative path to screenshot (optional)
     sha256_hash  TEXT    NOT NULL,  -- forensic integrity hash
     status_code  INTEGER,
@@ -117,9 +117,30 @@ def init_db(data_dir: str) -> None:
     """Create all tables if they don't already exist."""
     os.makedirs(data_dir, exist_ok=True)
     conn = get_connection(data_dir)
-    conn.executescript(SCHEMA)
-    conn.commit()
-    conn.close()
+    try:
+        conn.executescript(SCHEMA)
+        conn.commit()
+    finally:
+        conn.close()
+
+
+# ─── LIKE escape helper ───────────────────────────────────────────────────────
+
+def _escape_like(query: str) -> str:
+    """
+    Escape SQL LIKE wildcard characters in a search query.
+
+    TEACHABLE MOMENT — LIKE wildcard injection (MED-01):
+      SQLite's LIKE operator treats % (any sequence) and _ (any single char)
+      as wildcards. If a user searches for "100%" the unescaped % becomes a
+      wildcard that matches everything. Worse, "_secret_key" matches any row
+      whose value has characters around "secret_key", leaking data.
+
+      We escape those characters and add ESCAPE '\\' to the SQL clause so
+      SQLite treats them literally. We also escape \\ first to avoid
+      double-escaping already-escaped characters.
+    """
+    return query.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
 
 
 # ─── Case CRUD ────────────────────────────────────────────────────────────────
@@ -128,47 +149,56 @@ def create_case(data_dir: str, name: str, description: str = "") -> int:
     """Insert a new investigation case. Returns the new case ID."""
     now = _utcnow()
     conn = get_connection(data_dir)
-    cur = conn.execute(
-        "INSERT INTO cases (name, description, created_at, updated_at) VALUES (?,?,?,?)",
-        (name, description, now, now),
-    )
-    conn.commit()
-    case_id = cur.lastrowid
-    conn.close()
-    return case_id
+    try:
+        cur = conn.execute(
+            "INSERT INTO cases (name, description, created_at, updated_at) VALUES (?,?,?,?)",
+            (name, description, now, now),
+        )
+        conn.commit()
+        return cur.lastrowid
+    finally:
+        conn.close()
 
 
 def list_cases(data_dir: str) -> list:
     conn = get_connection(data_dir)
-    rows = conn.execute(
-        "SELECT c.*, COUNT(cap.id) AS capture_count "
-        "FROM cases c "
-        "LEFT JOIN captures cap ON cap.case_id = c.id "
-        "GROUP BY c.id ORDER BY c.created_at DESC"
-    ).fetchall()
-    conn.close()
-    return [dict(r) for r in rows]
+    try:
+        rows = conn.execute(
+            "SELECT c.*, COUNT(cap.id) AS capture_count "
+            "FROM cases c "
+            "LEFT JOIN captures cap ON cap.case_id = c.id "
+            "GROUP BY c.id ORDER BY c.created_at DESC"
+        ).fetchall()
+        return [dict(r) for r in rows]
+    finally:
+        conn.close()
 
 
 def get_case(data_dir: str, case_id: int) -> dict | None:
     conn = get_connection(data_dir)
-    row = conn.execute("SELECT * FROM cases WHERE id=?", (case_id,)).fetchone()
-    conn.close()
-    return dict(row) if row else None
+    try:
+        row = conn.execute("SELECT * FROM cases WHERE id=?", (case_id,)).fetchone()
+        return dict(row) if row else None
+    finally:
+        conn.close()
 
 
 def get_case_by_name(data_dir: str, name: str) -> dict | None:
     conn = get_connection(data_dir)
-    row = conn.execute("SELECT * FROM cases WHERE name=?", (name,)).fetchone()
-    conn.close()
-    return dict(row) if row else None
+    try:
+        row = conn.execute("SELECT * FROM cases WHERE name=?", (name,)).fetchone()
+        return dict(row) if row else None
+    finally:
+        conn.close()
 
 
 def delete_case(data_dir: str, case_id: int) -> None:
     conn = get_connection(data_dir)
-    conn.execute("DELETE FROM cases WHERE id=?", (case_id,))
-    conn.commit()
-    conn.close()
+    try:
+        conn.execute("DELETE FROM cases WHERE id=?", (case_id,))
+        conn.commit()
+    finally:
+        conn.close()
 
 
 # ─── Capture CRUD ─────────────────────────────────────────────────────────────
@@ -178,73 +208,92 @@ def save_capture(data_dir: str, case_id: int, url: str, title: str,
                  content_type: str, note: str = "") -> int:
     now = _utcnow()
     conn = get_connection(data_dir)
-    cur = conn.execute(
-        """INSERT INTO captures
-           (case_id, url, title, html_file, sha256_hash, status_code, content_type, note, captured_at)
-           VALUES (?,?,?,?,?,?,?,?,?)""",
-        (case_id, url, title, html_file, sha256_hash, status_code, content_type, note, now),
-    )
-    conn.commit()
-    cap_id = cur.lastrowid
-    conn.close()
-    return cap_id
+    try:
+        cur = conn.execute(
+            """INSERT INTO captures
+               (case_id, url, title, html_file, sha256_hash, status_code, content_type, note, captured_at)
+               VALUES (?,?,?,?,?,?,?,?,?)""",
+            (case_id, url, title, html_file, sha256_hash, status_code, content_type, note, now),
+        )
+        conn.commit()
+        return cur.lastrowid
+    finally:
+        conn.close()
 
 
 def get_captures(data_dir: str, case_id: int) -> list:
     conn = get_connection(data_dir)
-    rows = conn.execute(
-        "SELECT * FROM captures WHERE case_id=? ORDER BY captured_at DESC",
-        (case_id,),
-    ).fetchall()
-    conn.close()
-    return [dict(r) for r in rows]
+    try:
+        rows = conn.execute(
+            "SELECT * FROM captures WHERE case_id=? ORDER BY captured_at DESC",
+            (case_id,),
+        ).fetchall()
+        return [dict(r) for r in rows]
+    finally:
+        conn.close()
 
 
 def get_capture(data_dir: str, capture_id: int) -> dict | None:
     conn = get_connection(data_dir)
-    row = conn.execute("SELECT * FROM captures WHERE id=?", (capture_id,)).fetchone()
-    conn.close()
-    return dict(row) if row else None
+    try:
+        row = conn.execute("SELECT * FROM captures WHERE id=?", (capture_id,)).fetchone()
+        return dict(row) if row else None
+    finally:
+        conn.close()
 
 
 def update_capture_note(data_dir: str, capture_id: int, note: str) -> None:
     conn = get_connection(data_dir)
-    conn.execute("UPDATE captures SET note=? WHERE id=?", (note, capture_id))
-    conn.commit()
-    conn.close()
+    try:
+        conn.execute("UPDATE captures SET note=? WHERE id=?", (note, capture_id))
+        conn.commit()
+    finally:
+        conn.close()
 
 
 def delete_capture(data_dir: str, capture_id: int) -> None:
     conn = get_connection(data_dir)
-    conn.execute("DELETE FROM captures WHERE id=?", (capture_id,))
-    conn.commit()
-    conn.close()
+    try:
+        conn.execute("DELETE FROM captures WHERE id=?", (capture_id,))
+        conn.commit()
+    finally:
+        conn.close()
 
 
 # ─── Tags ─────────────────────────────────────────────────────────────────────
 
 def add_tag(data_dir: str, capture_id: int, label: str) -> None:
     conn = get_connection(data_dir)
-    conn.execute(
-        "INSERT OR IGNORE INTO tags (capture_id, label) VALUES (?,?)",
-        (capture_id, label.lower().strip()),
-    )
-    conn.commit()
-    conn.close()
+    try:
+        conn.execute(
+            "INSERT OR IGNORE INTO tags (capture_id, label) VALUES (?,?)",
+            (capture_id, label.lower().strip()),
+        )
+        conn.commit()
+    finally:
+        conn.close()
 
 
 def get_tags(data_dir: str, capture_id: int) -> list[str]:
     conn = get_connection(data_dir)
-    rows = conn.execute("SELECT label FROM tags WHERE capture_id=?", (capture_id,)).fetchall()
-    conn.close()
-    return [r["label"] for r in rows]
+    try:
+        rows = conn.execute(
+            "SELECT label FROM tags WHERE capture_id=?", (capture_id,)
+        ).fetchall()
+        return [r["label"] for r in rows]
+    finally:
+        conn.close()
 
 
 def remove_tag(data_dir: str, capture_id: int, label: str) -> None:
     conn = get_connection(data_dir)
-    conn.execute("DELETE FROM tags WHERE capture_id=? AND label=?", (capture_id, label))
-    conn.commit()
-    conn.close()
+    try:
+        conn.execute(
+            "DELETE FROM tags WHERE capture_id=? AND label=?", (capture_id, label)
+        )
+        conn.commit()
+    finally:
+        conn.close()
 
 
 # ─── Selectors ────────────────────────────────────────────────────────────────
@@ -252,49 +301,56 @@ def remove_tag(data_dir: str, capture_id: int, label: str) -> None:
 def add_selector(data_dir: str, case_id: int, keyword: str, is_regex: bool = False) -> int:
     now = _utcnow()
     conn = get_connection(data_dir)
-    cur = conn.execute(
-        "INSERT INTO selectors (case_id, keyword, is_regex, created_at) VALUES (?,?,?,?)",
-        (case_id, keyword, int(is_regex), now),
-    )
-    conn.commit()
-    sel_id = cur.lastrowid
-    conn.close()
-    return sel_id
+    try:
+        cur = conn.execute(
+            "INSERT INTO selectors (case_id, keyword, is_regex, created_at) VALUES (?,?,?,?)",
+            (case_id, keyword, int(is_regex), now),
+        )
+        conn.commit()
+        return cur.lastrowid
+    finally:
+        conn.close()
 
 
 def get_selectors(data_dir: str, case_id: int) -> list:
     conn = get_connection(data_dir)
-    rows = conn.execute(
-        "SELECT * FROM selectors WHERE case_id=? ORDER BY created_at",
-        (case_id,),
-    ).fetchall()
-    conn.close()
-    return [dict(r) for r in rows]
+    try:
+        rows = conn.execute(
+            "SELECT * FROM selectors WHERE case_id=? ORDER BY created_at",
+            (case_id,),
+        ).fetchall()
+        return [dict(r) for r in rows]
+    finally:
+        conn.close()
 
 
 def save_selector_hit(data_dir: str, selector_id: int, capture_id: int, context: str) -> None:
     conn = get_connection(data_dir)
-    conn.execute(
-        "INSERT INTO selector_hits (selector_id, capture_id, context) VALUES (?,?,?)",
-        (selector_id, capture_id, context),
-    )
-    conn.commit()
-    conn.close()
+    try:
+        conn.execute(
+            "INSERT INTO selector_hits (selector_id, capture_id, context) VALUES (?,?,?)",
+            (selector_id, capture_id, context),
+        )
+        conn.commit()
+    finally:
+        conn.close()
 
 
 def get_selector_hits(data_dir: str, case_id: int) -> list:
     conn = get_connection(data_dir)
-    rows = conn.execute(
-        """SELECT sh.*, s.keyword, s.is_regex, cap.url, cap.title, cap.captured_at
-           FROM selector_hits sh
-           JOIN selectors s   ON s.id  = sh.selector_id
-           JOIN captures  cap ON cap.id = sh.capture_id
-           WHERE s.case_id = ?
-           ORDER BY cap.captured_at DESC""",
-        (case_id,),
-    ).fetchall()
-    conn.close()
-    return [dict(r) for r in rows]
+    try:
+        rows = conn.execute(
+            """SELECT sh.*, s.keyword, s.is_regex, cap.url, cap.title, cap.captured_at
+               FROM selector_hits sh
+               JOIN selectors s   ON s.id  = sh.selector_id
+               JOIN captures  cap ON cap.id = sh.capture_id
+               WHERE s.case_id = ?
+               ORDER BY cap.captured_at DESC""",
+            (case_id,),
+        ).fetchall()
+        return [dict(r) for r in rows]
+    finally:
+        conn.close()
 
 
 # ─── Full-text search ─────────────────────────────────────────────────────────
@@ -306,18 +362,29 @@ def search_captures(data_dir: str, case_id: int, query: str) -> list:
       Full-Text Search (FTS5) extension for much faster, ranked searches:
         CREATE VIRTUAL TABLE captures_fts USING fts5(url, title, note);
       LIKE scans every row; FTS5 uses an inverted index.
+
+    TEACHABLE MOMENT — LIKE wildcard injection (MED-01 fix):
+      We call _escape_like() to neutralise % and _ metacharacters in the
+      query string, then pass ESCAPE '\\' in the SQL so SQLite interprets
+      our escaped characters literally.
     """
-    pattern = f"%{query}%"
+    safe   = _escape_like(query)
+    pattern = f"%{safe}%"
     conn = get_connection(data_dir)
-    rows = conn.execute(
-        """SELECT c.*, GROUP_CONCAT(t.label, ',') AS tags
-           FROM captures c
-           LEFT JOIN tags t ON t.capture_id = c.id
-           WHERE c.case_id = ?
-             AND (c.url LIKE ? OR c.title LIKE ? OR c.note LIKE ? OR t.label LIKE ?)
-           GROUP BY c.id
-           ORDER BY c.captured_at DESC""",
-        (case_id, pattern, pattern, pattern, pattern),
-    ).fetchall()
-    conn.close()
-    return [dict(r) for r in rows]
+    try:
+        rows = conn.execute(
+            """SELECT c.*, GROUP_CONCAT(t.label, ',') AS tags
+               FROM captures c
+               LEFT JOIN tags t ON t.capture_id = c.id
+               WHERE c.case_id = ?
+                 AND (   c.url   LIKE ? ESCAPE '\\'
+                      OR c.title LIKE ? ESCAPE '\\'
+                      OR c.note  LIKE ? ESCAPE '\\'
+                      OR t.label LIKE ? ESCAPE '\\')
+               GROUP BY c.id
+               ORDER BY c.captured_at DESC""",
+            (case_id, pattern, pattern, pattern, pattern),
+        ).fetchall()
+        return [dict(r) for r in rows]
+    finally:
+        conn.close()

@@ -106,3 +106,20 @@ def test_report_disables_javascript_link(tmp_path):
         html = f.read()
     assert 'href="javascript:' not in html
     assert "javascript:alert" in html
+
+
+def test_detail_and_report_disable_data_link(tmp_path):
+    data_dir, case_id, capture_id = _seed(tmp_path, "data:text/html,<script>alert(1)</script>")
+    client = _app(data_dir).test_client()
+    response = client.get(f"/cases/{case_id}/captures/{capture_id}")
+    assert response.status_code == 200
+    body = response.get_data(as_text=True)
+    assert 'href="data:' not in body
+    assert "data:text/html" in body
+
+    output = str(tmp_path / "report.html")
+    generate_html_report(data_dir, case_id, TEMPLATES, output)
+    with open(output, encoding="utf-8") as f:
+        html = f.read()
+    assert 'href="data:' not in html
+    assert "data:text/html" in html

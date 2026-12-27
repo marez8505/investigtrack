@@ -24,6 +24,7 @@ from datetime import datetime
 from jinja2 import Environment, FileSystemLoader, select_autoescape
 
 from . import database as db
+from .urls import is_http_url
 
 
 # ─── HTML Report ─────────────────────────────────────────────────────────────
@@ -56,6 +57,7 @@ def generate_html_report(data_dir: str, case_id: int,
         loader=FileSystemLoader(template_dir),
         autoescape=select_autoescape(["html"]),
     )
+    env.filters["is_http_url"] = is_http_url
     template = env.get_template("report.html")
 
     html = template.render(

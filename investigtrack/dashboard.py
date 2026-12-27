@@ -25,6 +25,7 @@ from .report import generate_html_report, generate_json_export
 from .security import (csrf, init_security, limiter,
                        sanitize, validate_case_name,
                        validate_keyword, validate_url)
+from .urls import is_http_url
 
 
 # ─── App factory ──────────────────────────────────────────────────────────────
@@ -50,6 +51,10 @@ def create_app(data_dir: str, template_dir: str, static_dir: str) -> Flask:
 
     # ── Bind security extensions ──────────────────────────────────────────────
     init_security(app)
+
+    # Jinja2 autoescaping prevents HTML injection but not URL-scheme XSS.
+    # Templates call is_http_url before emitting an href.
+    app.jinja_env.filters["is_http_url"] = is_http_url
 
     # ── Context processor — inject sidebar data into all templates ────────────
     # TEACHABLE MOMENT — context_processor:

@@ -69,7 +69,11 @@
     <tr>
       <td class="meta">{{ cap.id }}</td>
       <td>{{ cap.title or '(no title)' }}</td>
+      {% if cap.url | is_http_url %}
       <td><a href="{{ cap.url }}">{{ cap.url | truncate(50) }}</a></td>
+      {% else %}
+      <td><span class="meta">{{ cap.url | truncate(50) }}</span></td>
+      {% endif %}
       <td class="{{ 'ok' if cap.status_code == 200 else 'warn' }}">{{ cap.status_code }}</td>
       <td class="hash">{{ cap.sha256_hash[:16] }}…</td>
       <td>

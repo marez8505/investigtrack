@@ -13,9 +13,13 @@
 <div class="page-header">
   <div>
     <h1>{{ capture.title or '(no title)' }}</h1>
-    <a href="{{ capture.url }}" target="_blank" rel="noopener noreferrer" class="url-link">
-      {{ capture.url | truncate(80) }}
-    </a>
+    {% if capture.url | is_http_url %}
+      <a href="{{ capture.url }}" target="_blank" rel="noopener noreferrer" class="url-link">
+        {{ capture.url | truncate(80) }}
+      </a>
+    {% else %}
+      <span class="url-link" title="Not an http(s) URL; link disabled">{{ capture.url | truncate(80) }}</span>
+    {% endif %}
   </div>
   <div class="page-header-actions">
     <a href="{{ url_for('case_detail', case_id=case_id) }}" class="btn btn-ghost">← Back to Case</a>

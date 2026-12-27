@@ -25,7 +25,7 @@ setup(
         "requests>=2.31.0",
         "beautifulsoup4>=4.12.0",
         "flask>=3.0.0",
-        "jinja2>=3.1.0",
+        "jinja2>=3.1.6",
     ],
     entry_points={
         "console_scripts": [
